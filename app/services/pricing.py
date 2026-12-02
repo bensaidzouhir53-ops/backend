@@ -5,7 +5,7 @@ from app.services.products import PRODUCT_NAMES_AR
 PRODUCT_QUANTITY_PRICES: dict[str, dict[int, float]] = {
     "herbal-lung-spray": {1: 169.0, 2: 249.0, 3: 329.0},
     "molien-drops": {1: 189.0, 2: 279.0, 3: 379.0},
-    "molien-drops-women": {1: 189.0, 2: 279.0, 3: 379.0},
+    "breathdetox-mullein": {1: 189.0, 2: 279.0, 3: 379.0},
 }
 
 # Optional tier → physical units override (empty = ship tier quantity as-is)
@@ -16,7 +16,7 @@ UPSELL_PRICE = 149.0
 UPSELL_CROSS_SELL: dict[str, str] = {
     "herbal-lung-spray": "molien-drops",
     "molien-drops": "herbal-lung-spray",
-    "molien-drops-women": "herbal-lung-spray",
+    "breathdetox-mullein": "herbal-lung-spray",
 }
 
 UPSELL_OFFER_TEXT = "أكمل روتينك التنفسي — عرض حصري لعملاء نَفَس فقط"
