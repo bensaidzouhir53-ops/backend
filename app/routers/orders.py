@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from sqlalchemy import select
@@ -36,6 +36,9 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["orders"])
 
 DUPLICATE_ORDER_WINDOW_MINUTES = 3
+
+# Saudi Arabia is UTC+3 year-round (no DST)
+RIYADH_UTC_OFFSET = timedelta(hours=3)
 
 
 def _items_fingerprint(items: list[dict]) -> tuple[tuple[str, int], ...]:
@@ -83,6 +86,34 @@ async def _find_recent_duplicate_order(
         if _items_fingerprint(list(order.items or [])) == fingerprint:
             return order
     return None
+
+
+async def _find_daily_phone_duplicate(
+    db: AsyncSession,
+    phone_e164: str,
+) -> Order | None:
+    """
+    Return any non-cancelled order placed today (Riyadh calendar day) for this
+    phone number.  Whitelisted test phones are exempt — the caller must check
+    before calling this function.
+    """
+    riyadh_now = datetime.now(tz=timezone(RIYADH_UTC_OFFSET))
+    # Midnight Riyadh time → convert back to UTC for the DB query
+    midnight_riyadh = riyadh_now.replace(hour=0, minute=0, second=0, microsecond=0)
+    midnight_utc = midnight_riyadh.astimezone(timezone.utc)
+
+    result = await db.execute(
+        select(Order)
+        .where(
+            Order.phone_e164 == phone_e164,
+            Order.created_at >= midnight_utc,
+            # Exclude cancelled / test statuses — customer may retry legitimately
+            Order.status.notin_(["cancelled", "test", "failed"]),
+        )
+        .order_by(Order.created_at.desc())
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
 
 
 def _get_client_ip(request: Request, override: str | None) -> str | None:
@@ -307,6 +338,28 @@ async def create_order(
             duplicate.order_number,
         )
         return _order_response_for(duplicate, body.items)
+
+    # Daily phone limit: 1 real order per phone per Riyadh calendar day
+    settings = get_settings()
+    if settings.ENABLE_DAILY_PHONE_LIMIT and not is_whitelisted_phone(body.phone):
+        daily_dup = await _find_daily_phone_duplicate(db, phone_e164)
+        if daily_dup:
+            logger.info(
+                "Daily phone limit hit for %s — existing order %s placed today",
+                phone_national,
+                daily_dup.order_number,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail={
+                    "message": (
+                        "لقد قمت بتسجيل طلب بهذا الرقم اليوم بالفعل. "
+                        "يمكنك إعادة الطلب غداً، أو تواصل معنا عبر الواتساب لأي تعديل."
+                    ),
+                    "code": "daily_limit_exceeded",
+                    "existing_order": daily_dup.order_number,
+                },
+            )
 
     # Server-side price calculation
     subtotal = pricing.calculate_subtotal(body.items)
