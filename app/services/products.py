@@ -13,6 +13,10 @@ PRODUCT_CATALOG: dict[str, dict[str, str]] = {
         "name_ar": "كحة، بلغم، وكتمة؟ قطرات مستخلص المولين تنظّف رئتك من جوّا وتطرد بلغم السنين!",
         "sku": "MOILZOUH",
     },
+    "cigarette-filter": {
+        "name_ar": "فلتر دخان السجائر بتصميم عملي يساعد على فلترة الدخان أثناء التدخين",
+        "sku": "MP-W2CMQSXZ2WDU",
+    },
 }
 
 VALID_PRODUCTS = set(PRODUCT_CATALOG.keys())

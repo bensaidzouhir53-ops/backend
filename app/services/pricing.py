@@ -11,7 +11,7 @@ PRODUCT_QUANTITY_PRICES: dict[str, dict[int, float]] = {
 # Optional tier → physical units override (empty = ship tier quantity as-is)
 PRODUCT_FULFILL_QUANTITIES: dict[str, dict[int, int]] = {}
 
-UPSELL_PRICE = 149.0
+UPSELL_PRICE = 99.0
 
 UPSELL_CROSS_SELL: dict[str, str] = {
     "herbal-lung-spray": "molien-drops",
