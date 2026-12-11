@@ -339,28 +339,6 @@ async def create_order(
         )
         return _order_response_for(duplicate, body.items)
 
-    # Daily phone limit: 1 real order per phone per Riyadh calendar day
-    settings = get_settings()
-    if settings.ENABLE_DAILY_PHONE_LIMIT and not is_whitelisted_phone(body.phone):
-        daily_dup = await _find_daily_phone_duplicate(db, phone_e164)
-        if daily_dup:
-            logger.info(
-                "Daily phone limit hit for %s — existing order %s placed today",
-                phone_national,
-                daily_dup.order_number,
-            )
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail={
-                    "message": (
-                        "لقد قمت بتسجيل طلب بهذا الرقم اليوم بالفعل. "
-                        "يمكنك إعادة الطلب غداً، أو تواصل معنا عبر الواتساب لأي تعديل."
-                    ),
-                    "code": "daily_limit_exceeded",
-                    "existing_order": daily_dup.order_number,
-                },
-            )
-
     # Server-side price calculation
     subtotal = pricing.calculate_subtotal(body.items)
     total = subtotal
