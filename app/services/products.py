@@ -17,6 +17,10 @@ PRODUCT_CATALOG: dict[str, dict[str, str]] = {
         "name_ar": "فلتر دخان السجائر بتصميم عملي يساعد على فلترة الدخان أثناء التدخين",
         "sku": "MP-W2CMQSXZ2WDU",
     },
+    "mystery-gift-box": {
+        "name_ar": "صندوق مفاجأة هدية مجانية",
+        "sku": "MP-F9NVH6XPZM8G",
+    },
 }
 
 VALID_PRODUCTS = set(PRODUCT_CATALOG.keys())
