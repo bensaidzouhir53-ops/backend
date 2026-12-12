@@ -150,9 +150,14 @@ def _build_payload(order: Order, *, include_upsell: bool = False) -> dict | None
             }
         )
 
+    # Build human-readable summary for call center
+    items_summary = " + ".join(
+        f"{line['product_name']} (x{line['quantity']})"
+        for line in resolved_lines
+    )
     notes: list[str] = [
         f"order={order.order_number}",
-        f"store={settings.FRONTEND_URL}",
+        f"items={items_summary}",
         f"store_skus={','.join(line['store_sku'] for line in resolved_lines)}",
         f"cod_skus={','.join(line['sku'] for line in resolved_lines)}",
     ]

@@ -18,7 +18,7 @@ PRODUCT_CATALOG: dict[str, dict[str, str]] = {
         "sku": "MP-W2CMQSXZ2WDU",
     },
     "mystery-gift-box": {
-        "name_ar": "منتج الهدية",
+        "name_ar": "صندوق هدية غامض مجاني مع الطلب",
         "sku": "MP-F9NVH6XPZM8G",
     },
 }
