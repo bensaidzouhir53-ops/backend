@@ -328,6 +328,7 @@ async def send_order_to_cod_network(
     order: Order,
     *,
     include_upsell: bool = False,
+    force_resend: bool = False,
 ) -> bool:
     # Test / whitelisted phones must never hit COD Network (real customer orders only).
     if is_test_order(order):
@@ -362,7 +363,7 @@ async def send_order_to_cod_network(
         logger.error("COD Network: order %s not found after lock", order_id)
         return False
 
-    if _cod_already_succeeded(order):
+    if _cod_already_succeeded(order) and not force_resend:
         logger.info(
             "COD Network already sent for order %s — skipping duplicate",
             order.order_number,
@@ -445,13 +446,17 @@ async def send_order_created(db: AsyncSession, order: Order) -> bool:
 
 
 async def send_upsell_accepted(db: AsyncSession, order: Order) -> bool:
-    """Send COD lead with base + upsell SKUs after customer accepts upsell."""
-    return await send_order_to_cod_network(db, order, include_upsell=True)
+    """Re-send COD lead with base + upsell SKUs after customer accepts upsell."""
+    return await send_order_to_cod_network(db, order, include_upsell=True, force_resend=True)
 
 
 async def sync_order_to_cod_network(db: AsyncSession, order: Order) -> bool:
     include_upsell = order.upsell_item is not None
-    return await send_order_to_cod_network(db, order, include_upsell=include_upsell)
+    # Force resend if upsell is present — the initial COD lead had no upsell SKU.
+    force_resend = include_upsell
+    return await send_order_to_cod_network(
+        db, order, include_upsell=include_upsell, force_resend=force_resend
+    )
 
 
 async def sync_pending_orders_to_cod_network(
