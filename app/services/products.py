@@ -14,7 +14,7 @@ PRODUCT_CATALOG: dict[str, dict[str, str]] = {
         "sku": "MOILZOUH",
     },
     "cigarette-filter": {
-        "name_ar": "فلتر دخان السجائر بتصميم عملي يساعد على فلترة الدخان أثناء التدخين",
+        "name_ar": "منفضة سجائر للسيارة تجمع الرماد وتخلي سيارتك أرتب",
         "sku": "MP-W2CMQSXZ2WDU",
     },
     "mystery-gift-box": {
