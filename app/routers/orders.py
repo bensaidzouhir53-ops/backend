@@ -629,7 +629,7 @@ async def _fire_post_upsell_decline_hooks(order_id: uuid.UUID) -> None:
                 )
                 return
 
-            ok = await cod_network.send_order_created(db, order)
+            ok = await cod_network.send_upsell_declined(db, order)
             if not ok:
                 logger.error(
                     "COD Network decline sync failed for order %s",

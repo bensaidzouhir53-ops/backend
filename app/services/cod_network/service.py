@@ -27,6 +27,15 @@ _POST_RETRIES = 3
 _POST_RETRY_DELAY_SECONDS = 1.5
 _PERIODIC_SYNC_INTERVAL_SECONDS = 300
 
+# Free gift products added automatically per product tier
+_GIFT_PRODUCT_SLUG = "mystery-gift-box"
+_GIFT_ITEMS_MAP: dict[str, dict[int, int]] = {
+    "molien-drops": {2: 1, 3: 2},
+    "breathdetox-mullein": {2: 1, 3: 2},
+}
+# How long to wait for upsell decision before periodic sync picks up abandoned orders
+_UPSELL_DECISION_WAIT_SECONDS = 600  # 10 minutes
+
 
 def _format_phone(phone_e164: str | None) -> str:
     if not phone_e164:
@@ -36,6 +45,8 @@ def _format_phone(phone_e164: str | None) -> str:
 
 def _collect_line_items(order: Order, include_upsell: bool) -> list[dict]:
     lines: list[dict] = list(order.items or [])
+
+    # Add upsell product if accepted
     if include_upsell and order.upsell_item:
         lines.append(
             {
@@ -44,6 +55,21 @@ def _collect_line_items(order: Order, include_upsell: bool) -> list[dict]:
                 "price": order.upsell_item.get("price"),
             }
         )
+
+    # Add free gift products based on main product tier
+    for item in (order.items or []):
+        slug = str(item.get("product_slug", ""))
+        qty = int(item.get("quantity", 1))
+        gift_count = _GIFT_ITEMS_MAP.get(slug, {}).get(qty, 0)
+        if gift_count > 0:
+            lines.append(
+                {
+                    "product_slug": _GIFT_PRODUCT_SLUG,
+                    "quantity": gift_count,
+                    "price": 0.0,
+                }
+            )
+
     return lines
 
 
@@ -224,8 +250,20 @@ def _cod_already_succeeded(order: Order) -> bool:
 
 
 def _order_awaiting_upsell_decision(order: Order) -> bool:
-    """Upsell disabled — never defer COD."""
-    return False
+    """True when order hasn't had a COD send yet and is fresh enough that the customer
+    may still accept/decline the upsell popup. After _UPSELL_DECISION_WAIT_SECONDS the
+    periodic sync will pick it up as an abandoned order."""
+    if order.cod_network_sent_at is not None:
+        return False  # Already sent — not waiting anymore
+    if order.upsell_item is not None:
+        return False  # Upsell accepted — send_upsell_accepted handles it
+    created = order.created_at
+    if created is None:
+        return False
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=timezone.utc)
+    age_seconds = (datetime.now(tz=timezone.utc) - created).total_seconds()
+    return age_seconds < _UPSELL_DECISION_WAIT_SECONDS
 
 
 def _is_items_not_found_error(parsed: dict | list | None) -> bool:
@@ -442,12 +480,25 @@ async def send_order_to_cod_network(
 
 
 async def send_order_created(db: AsyncSession, order: Order) -> bool:
-    return await send_order_to_cod_network(db, order, include_upsell=False)
+    """Deferred — do NOT send to COD on creation.
+    COD lead is sent only after the customer accepts or declines the upsell.
+    Abandoned orders (no decision after _UPSELL_DECISION_WAIT_SECONDS) are
+    picked up automatically by the periodic sync."""
+    logger.info(
+        "COD Network: order %s created — deferring until upsell decision",
+        order.order_number,
+    )
+    return True
 
 
 async def send_upsell_accepted(db: AsyncSession, order: Order) -> bool:
-    """Re-send COD lead with base + upsell SKUs after customer accepts upsell."""
+    """Send COD lead once: main product + upsell product + gift items."""
     return await send_order_to_cod_network(db, order, include_upsell=True, force_resend=True)
+
+
+async def send_upsell_declined(db: AsyncSession, order: Order) -> bool:
+    """Send COD lead once: main product + gift items (no upsell product)."""
+    return await send_order_to_cod_network(db, order, include_upsell=False, force_resend=True)
 
 
 async def sync_order_to_cod_network(db: AsyncSession, order: Order) -> bool:
