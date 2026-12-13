@@ -129,6 +129,13 @@ async def _fire_capi_and_store(
         logger.info("CAPI disabled (ENABLE_CAPI=false) — skipping order %s", order.order_number)
         return
 
+    # One Purchase event_id per order. Upsell must reuse it so Meta does not
+    # count the original product and the upsell as two purchases.
+    if not order.event_id:
+        order.event_id = str(order.id)
+        await db.commit()
+        await db.refresh(order)
+
     if order.event_id:
         existing_event = await db.execute(
             select(TrackingEvent).where(

@@ -139,7 +139,7 @@ async def fire_purchase_event(order: Order) -> dict:
 
     event: dict = {
         "event_name": "Purchase",
-        "event_id": order.event_id or str(uuid.uuid4()),
+        "event_id": order.event_id or str(order.id),
         "event_time": int(time.time()),
         "action_source": "website",
         "event_source_url": order.landing_page or settings.FRONTEND_URL,
