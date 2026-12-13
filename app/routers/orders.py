@@ -361,9 +361,10 @@ async def create_order(
             "Test order %s — fulfillment skipped; Meta CAPI still fires for pixel testing",
             order.order_number,
         )
-        # Test orders still wait for the upsell decision so Purchase value is final
-        # and CAPI uses the same event_id as the browser pixel.
-        background_tasks.add_task(_deferred_purchase_capi, order.id)
+        # Test orders fire one Meta Purchase immediately, same event_id as the browser.
+        background_tasks.add_task(
+            _fire_purchase_capi_now, order.id, True, True
+        )
     else:
         background_tasks.add_task(_fire_post_order_hooks, order.id)
 
@@ -403,6 +404,7 @@ async def _fire_post_order_hooks(order_id: uuid.UUID) -> None:
                 sheet_webhook.send_order_created(db, order),
                 cod_network.send_order_created(db, order),
                 send_order_welcome(order),
+                _fire_capi_and_store(db, order, "Purchase"),
             ]
 
             # If accept/decline never reaches the backend, still send one lead + one Purchase.
@@ -412,7 +414,7 @@ async def _fire_post_order_hooks(order_id: uuid.UUID) -> None:
                 *hook_tasks,
                 return_exceptions=True,
             )
-            hook_labels = ("sheet_webhook", "cod_network", "whatsapp_welcome")
+            hook_labels = ("sheet_webhook", "cod_network", "whatsapp_welcome", "capi")
             for label, result in zip(hook_labels, results, strict=True):
                 if isinstance(result, Exception):
                     logger.error(
@@ -573,28 +575,34 @@ async def decline_upsell(
     }
 
 
-async def _deferred_purchase_capi(order_id: uuid.UUID) -> None:
-    """Wait for upsell decision, then fire one Meta Purchase CAPI event."""
+async def _fire_purchase_capi_now(
+    order_id: uuid.UUID,
+    force: bool = False,
+    test_mode: bool = False,
+) -> None:
+    """Fire one Meta Purchase CAPI event as soon as the store order exists."""
     from app.database import AsyncSessionLocal
-    from app.services.cod_network.service import _UPSELL_DECISION_WAIT_SECONDS
 
     try:
-        await asyncio.sleep(_UPSELL_DECISION_WAIT_SECONDS)
         async with AsyncSessionLocal() as db:
             result = await db.execute(select(Order).where(Order.id == order_id))
             order = result.scalar_one_or_none()
             if not order:
                 return
-            test_mode = not should_process_order(order)
             await _fire_capi_and_store(
                 db,
                 order,
                 "Purchase",
-                force=test_mode,
+                force=force,
                 test_mode=test_mode,
             )
     except Exception as exc:
-        logger.error("Deferred Purchase CAPI error for %s: %s", order_id, exc)
+        logger.error("Purchase CAPI error for %s: %s", order_id, exc)
+
+
+async def _deferred_purchase_capi(order_id: uuid.UUID) -> None:
+    """Backup: if the immediate Purchase CAPI did not land, send it once."""
+    await _fire_purchase_capi_now(order_id)
 
 
 async def _deferred_cod_fallback(order_id: uuid.UUID) -> None:
