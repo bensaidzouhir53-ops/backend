@@ -4,8 +4,8 @@ from app.services.products import PRODUCT_NAMES_AR
 
 PRODUCT_QUANTITY_PRICES: dict[str, dict[int, float]] = {
     "herbal-lung-spray": {1: 169.0, 2: 249.0, 3: 329.0},
-    "molien-drops": {1: 189.0, 2: 299.0, 3: 399.0},
-    "breathdetox-mullein": {1: 189.0, 2: 299.0, 3: 399.0},
+    "molien-drops": {1: 189.0, 2: 289.0, 3: 379.0},
+    "breathdetox-mullein": {1: 189.0, 2: 289.0, 3: 379.0},
 }
 
 # Optional tier → physical units override (empty = ship tier quantity as-is)
