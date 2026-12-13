@@ -354,9 +354,9 @@ async def create_order(
             "Test order %s — fulfillment skipped; Meta CAPI still fires for pixel testing",
             order.order_number,
         )
-        # Whitelist/test phones skip COD/sheet/WhatsApp, but must still hit Meta CAPI
-        # so Events Manager / Test Events can verify the pixel + token.
-        background_tasks.add_task(_fire_capi_only, order.id)
+        # Test orders still wait for the upsell decision so Purchase value is final
+        # and CAPI uses the same event_id as the browser pixel.
+        background_tasks.add_task(_deferred_purchase_capi, order.id)
     else:
         background_tasks.add_task(_fire_post_order_hooks, order.id)
 
@@ -396,17 +396,16 @@ async def _fire_post_order_hooks(order_id: uuid.UUID) -> None:
                 sheet_webhook.send_order_created(db, order),
                 cod_network.send_order_created(db, order),
                 send_order_welcome(order),
-                _fire_capi_and_store(db, order, "Purchase"),
             ]
 
-            # If accept/decline never reaches the backend, still send one lead.
+            # If accept/decline never reaches the backend, still send one lead + one Purchase.
             asyncio.create_task(_deferred_cod_fallback(order.id))
 
             results = await asyncio.gather(
                 *hook_tasks,
                 return_exceptions=True,
             )
-            hook_labels = ("sheet_webhook", "cod_network", "whatsapp_welcome", "capi")
+            hook_labels = ("sheet_webhook", "cod_network", "whatsapp_welcome")
             for label, result in zip(hook_labels, results, strict=True):
                 if isinstance(result, Exception):
                     logger.error(
@@ -501,18 +500,20 @@ async def _fire_post_upsell_hooks(order_id: uuid.UUID) -> None:
 
             if not should_process_order(order):
                 logger.info(
-                    "Post-upsell hooks skipped for test order %s",
+                    "Post-upsell fulfillment skipped for test order %s — CAPI still fires",
                     order.order_number,
                 )
+                await _fire_capi_and_store(db, order, "Purchase", force=True, test_mode=True)
                 return
 
             results = await asyncio.gather(
                 sheet_webhook.send_upsell_accepted(db, order),
                 cod_network.send_upsell_accepted(db, order),
+                _fire_capi_and_store(db, order, "Purchase"),
                 return_exceptions=True,
             )
             for label, result in zip(
-                ("sheet_webhook", "cod_network"),
+                ("sheet_webhook", "cod_network", "capi"),
                 results,
                 strict=True,
             ):
@@ -554,16 +555,6 @@ async def decline_upsell(
             "cod_sent": order.cod_network_sent_at is not None,
         }
 
-    # Idempotent: COD already synced on order create — do not queue again.
-    if order.cod_network_sent_at is not None:
-        return {
-            "order_id": str(order.id),
-            "order_number": order.order_number,
-            "total": float(order.total),
-            "currency": order.currency,
-            "cod_sent": True,
-        }
-
     background_tasks.add_task(_fire_post_upsell_decline_hooks, order.id)
 
     return {
@@ -573,6 +564,30 @@ async def decline_upsell(
         "currency": order.currency,
         "cod_pending": True,
     }
+
+
+async def _deferred_purchase_capi(order_id: uuid.UUID) -> None:
+    """Wait for upsell decision, then fire one Meta Purchase CAPI event."""
+    from app.database import AsyncSessionLocal
+    from app.services.cod_network.service import _UPSELL_DECISION_WAIT_SECONDS
+
+    try:
+        await asyncio.sleep(_UPSELL_DECISION_WAIT_SECONDS)
+        async with AsyncSessionLocal() as db:
+            result = await db.execute(select(Order).where(Order.id == order_id))
+            order = result.scalar_one_or_none()
+            if not order:
+                return
+            test_mode = not should_process_order(order)
+            await _fire_capi_and_store(
+                db,
+                order,
+                "Purchase",
+                force=test_mode,
+                test_mode=test_mode,
+            )
+    except Exception as exc:
+        logger.error("Deferred Purchase CAPI error for %s: %s", order_id, exc)
 
 
 async def _deferred_cod_fallback(order_id: uuid.UUID) -> None:
@@ -587,16 +602,20 @@ async def _deferred_cod_fallback(order_id: uuid.UUID) -> None:
             order = result.scalar_one_or_none()
             if not order:
                 return
-            if not should_process_order(order):
-                return
-            if order.cod_network_sent_at is not None:
-                return
-            ok = await cod_network.send_cod_after_upsell_timeout(db, order)
-            if not ok:
-                logger.error(
-                    "COD Network fallback failed for order %s",
-                    order.order_number,
+            test_mode = not should_process_order(order)
+            if test_mode:
+                await _fire_capi_and_store(
+                    db, order, "Purchase", force=True, test_mode=True
                 )
+                return
+            if order.cod_network_sent_at is None:
+                ok = await cod_network.send_cod_after_upsell_timeout(db, order)
+                if not ok:
+                    logger.error(
+                        "COD Network fallback failed for order %s",
+                        order.order_number,
+                    )
+            await _fire_capi_and_store(db, order, "Purchase")
     except Exception as exc:
         logger.error("COD Network fallback error for %s: %s", order_id, exc)
 
@@ -613,17 +632,17 @@ async def _fire_post_upsell_decline_hooks(order_id: uuid.UUID) -> None:
                 logger.error("Post-upsell decline hook: order %s not found", order_id)
                 return
 
-            if not should_process_order(order):
-                logger.info(
-                    "Post-upsell decline hooks skipped for test order %s",
-                    order.order_number,
-                )
-                return
-
             if order.upsell_item is not None:
                 logger.info(
                     "Post-upsell decline skipped for %s — upsell already accepted",
                     order.order_number,
+                )
+                return
+
+            test_mode = not should_process_order(order)
+            if test_mode:
+                await _fire_capi_and_store(
+                    db, order, "Purchase", force=True, test_mode=True
                 )
                 return
 
@@ -633,5 +652,6 @@ async def _fire_post_upsell_decline_hooks(order_id: uuid.UUID) -> None:
                     "COD Network decline sync failed for order %s",
                     order.order_number,
                 )
+            await _fire_capi_and_store(db, order, "Purchase")
     except Exception as exc:
         logger.error("Post-upsell decline hook error for %s: %s", order_id, exc)
