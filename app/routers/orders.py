@@ -37,9 +37,6 @@ router = APIRouter(tags=["orders"])
 
 DUPLICATE_ORDER_WINDOW_MINUTES = 3
 
-# Saudi Arabia is UTC+3 year-round (no DST)
-RIYADH_UTC_OFFSET = timedelta(hours=3)
-
 
 def _items_fingerprint(items: list[dict]) -> tuple[tuple[str, int], ...]:
     return tuple(
@@ -86,34 +83,6 @@ async def _find_recent_duplicate_order(
         if _items_fingerprint(list(order.items or [])) == fingerprint:
             return order
     return None
-
-
-async def _find_daily_phone_duplicate(
-    db: AsyncSession,
-    phone_e164: str,
-) -> Order | None:
-    """
-    Return any non-cancelled order placed today (Riyadh calendar day) for this
-    phone number.  Whitelisted test phones are exempt — the caller must check
-    before calling this function.
-    """
-    riyadh_now = datetime.now(tz=timezone(RIYADH_UTC_OFFSET))
-    # Midnight Riyadh time → convert back to UTC for the DB query
-    midnight_riyadh = riyadh_now.replace(hour=0, minute=0, second=0, microsecond=0)
-    midnight_utc = midnight_riyadh.astimezone(timezone.utc)
-
-    result = await db.execute(
-        select(Order)
-        .where(
-            Order.phone_e164 == phone_e164,
-            Order.created_at >= midnight_utc,
-            # Exclude cancelled / test statuses — customer may retry legitimately
-            Order.status.notin_(["cancelled", "test", "failed"]),
-        )
-        .order_by(Order.created_at.desc())
-        .limit(1)
-    )
-    return result.scalar_one_or_none()
 
 
 def _get_client_ip(request: Request, override: str | None) -> str | None:

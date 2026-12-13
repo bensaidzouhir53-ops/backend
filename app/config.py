@@ -92,8 +92,6 @@ class Settings(BaseSettings):
     ENABLE_CAPI: bool = True
     ENABLE_WEB_PIXELS: bool = True
 
-    ENABLE_DAILY_PHONE_LIMIT: bool = False
-
     @model_validator(mode="after")
     def _normalize_tracking_env(self) -> "Settings":
         def _strip(value: str | None) -> str | None:
