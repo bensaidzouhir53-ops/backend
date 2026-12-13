@@ -81,6 +81,8 @@ def _build_payload(order: Order) -> tuple[str, dict]:
     event = "upsell_accepted" if include_upsell else "order_created"
     payload = {
         "event": event,
+        # Sheet backfill must never forward old orders to COD Network.
+        "send_cod": False,
         **build_sheet_payload(order, include_upsell=include_upsell),
     }
     return event, payload

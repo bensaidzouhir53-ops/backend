@@ -257,8 +257,8 @@ def _cod_already_succeeded(order: Order) -> bool:
 
 def _order_awaiting_upsell_decision(order: Order) -> bool:
     """True when order hasn't had a COD send yet and is fresh enough that the customer
-    may still accept/decline the upsell popup. After _UPSELL_DECISION_WAIT_SECONDS the
-    periodic sync will pick it up as an abandoned order."""
+    may still accept/decline the upsell popup. After that, only this new order's
+    timeout fallback may send it — old orders are never auto-synced."""
     if order.cod_network_sent_at is not None:
         return False  # Already sent — not waiting anymore
     if order.upsell_item is not None:
@@ -506,8 +506,7 @@ async def send_order_to_cod_network(
 async def send_order_created(db: AsyncSession, order: Order) -> bool:
     """Deferred — do NOT send to COD on creation.
     COD lead is sent only after the customer accepts or declines the upsell.
-    Abandoned orders (no decision after _UPSELL_DECISION_WAIT_SECONDS) are
-    picked up automatically by the periodic sync."""
+    If the customer never decides, the 40s fallback for this new order still sends once."""
     logger.info(
         "COD Network: order %s created — deferring until upsell decision",
         order.order_number,
@@ -567,44 +566,10 @@ async def sync_pending_orders_to_cod_network(
 
 
 async def sync_pending_orders_on_startup() -> None:
-    if not settings.ENABLE_COD_NETWORK or not settings.COD_NETWORK_API_TOKEN:
-        return
-
-    from app.database import AsyncSessionLocal
-
-    try:
-        async with AsyncSessionLocal() as db:
-            stats = await sync_pending_orders_to_cod_network(db, include_all=False)
-            if stats["attempted"]:
-                logger.info(
-                    "Startup COD Network sync: attempted=%s succeeded=%s failed=%s",
-                    stats["attempted"],
-                    stats["succeeded"],
-                    stats["failed"],
-                )
-    except Exception as exc:
-        logger.error("Startup COD Network sync failed: %s", exc)
+    """Disabled. Previous orders must not be auto-pushed to COD Network."""
+    logger.info("COD Network startup sync is off — previous orders stay unsent")
 
 
 async def sync_pending_orders_periodically() -> None:
-    """Retry failed/missed COD pushes every few minutes (not only on deploy)."""
-    if not settings.ENABLE_COD_NETWORK or not settings.COD_NETWORK_API_TOKEN:
-        return
-
-    from app.database import AsyncSessionLocal
-
-    await asyncio.sleep(60)
-    while True:
-        try:
-            async with AsyncSessionLocal() as db:
-                stats = await sync_pending_orders_to_cod_network(db, include_all=False)
-                if stats["attempted"]:
-                    logger.info(
-                        "Periodic COD Network sync: attempted=%s succeeded=%s failed=%s",
-                        stats["attempted"],
-                        stats["succeeded"],
-                        stats["failed"],
-                    )
-        except Exception as exc:
-            logger.error("Periodic COD Network sync failed: %s", exc)
-        await asyncio.sleep(_PERIODIC_SYNC_INTERVAL_SECONDS)
+    """Disabled. Previous orders must not be auto-pushed to COD Network."""
+    logger.info("COD Network periodic sync is off — previous orders stay unsent")

@@ -269,7 +269,7 @@ function doPost(e) {
         return jsonResponse_({ ok: true, message: 'duplicate_skipped' });
       }
       sheet.appendRow(row);
-      if (data.send_cod !== false) {
+      if (data.send_cod === true) {
         codResult = sendToCodNetwork_(data);
       }
       return jsonResponse_({ ok: true, message: 'order_created', cod: codResult });
@@ -282,7 +282,7 @@ function doPost(e) {
       } else {
         sheet.appendRow(row);
       }
-      if (data.send_cod !== false) {
+      if (data.send_cod === true) {
         codResult = sendToCodNetwork_(data);
       }
       return jsonResponse_({ ok: true, message: 'upsell_updated', cod: codResult });
