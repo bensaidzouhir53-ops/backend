@@ -33,8 +33,9 @@ _GIFT_ITEMS_MAP: dict[str, dict[int, int]] = {
     "molien-drops": {2: 1, 3: 2},
     "breathdetox-mullein": {2: 1, 3: 2},
 }
-# How long to wait for upsell decision before periodic sync picks up abandoned orders
-_UPSELL_DECISION_WAIT_SECONDS = 600  # 10 minutes
+# How long to wait for upsell decision before fallback/sync sends the lead once.
+# Upsell timer is 25s; 40s covers accept/decline + a short buffer.
+_UPSELL_DECISION_WAIT_SECONDS = 40
 
 
 def _format_phone(phone_e164: str | None) -> str:
@@ -279,6 +280,28 @@ def _is_items_not_found_error(parsed: dict | list | None) -> bool:
     return code == 41030 or "items object not found" in message
 
 
+def _cod_send_safe_to_retry(order: Order) -> bool:
+    """Retry only when the lead was never sent or COD clearly rejected it.
+
+    Timeouts / transport errors are left for a manual resync so we do not
+    create a second lead if COD already received the first POST.
+    """
+    if _cod_already_succeeded(order):
+        return False
+    response = order.cod_network_response or {}
+    if not response:
+        return order.cod_network_sent_at is None
+    if response.get("error") == "missing_drop_product_sku":
+        return True
+    status_code = response.get("status_code")
+    if isinstance(status_code, int) and status_code >= 400:
+        return True
+    parsed = response.get("body_parsed")
+    if isinstance(parsed, dict) and parsed.get("code") in (401, 403, 404, 422, 41030):
+        return True
+    return False
+
+
 def _order_needs_cod_sync(order: Order) -> bool:
     if is_test_order(order):
         return False
@@ -288,11 +311,7 @@ def _order_needs_cod_sync(order: Order) -> bool:
         return False
     if _order_awaiting_upsell_decision(order):
         return False
-    if order.cod_network_sent_at is None:
-        return True
-    if not order.cod_network_response:
-        return True
-    return not _request_succeeded(order.cod_network_response)
+    return _cod_send_safe_to_retry(order)
 
 
 def _endpoint_for_mode(mode: str) -> str:
@@ -498,21 +517,24 @@ async def send_order_created(db: AsyncSession, order: Order) -> bool:
 
 async def send_upsell_accepted(db: AsyncSession, order: Order) -> bool:
     """Send COD lead once: main product + upsell product + gift items."""
-    return await send_order_to_cod_network(db, order, include_upsell=True, force_resend=True)
+    return await send_order_to_cod_network(db, order, include_upsell=True)
 
 
 async def send_upsell_declined(db: AsyncSession, order: Order) -> bool:
     """Send COD lead once: main product + gift items (no upsell product)."""
-    return await send_order_to_cod_network(db, order, include_upsell=False, force_resend=True)
+    return await send_order_to_cod_network(db, order, include_upsell=False)
+
+
+async def send_cod_after_upsell_timeout(db: AsyncSession, order: Order) -> bool:
+    """Fallback send if the customer never accepted/declined the upsell."""
+    if order.upsell_item is not None:
+        return await send_upsell_accepted(db, order)
+    return await send_upsell_declined(db, order)
 
 
 async def sync_order_to_cod_network(db: AsyncSession, order: Order) -> bool:
     include_upsell = order.upsell_item is not None
-    # Force resend if upsell is present — the initial COD lead had no upsell SKU.
-    force_resend = include_upsell
-    return await send_order_to_cod_network(
-        db, order, include_upsell=include_upsell, force_resend=force_resend
-    )
+    return await send_order_to_cod_network(db, order, include_upsell=include_upsell)
 
 
 async def sync_pending_orders_to_cod_network(

@@ -430,6 +430,9 @@ async def _fire_post_order_hooks(order_id: uuid.UUID) -> None:
                 _fire_capi_and_store(db, order, "Purchase"),
             ]
 
+            # If accept/decline never reaches the backend, still send one lead.
+            asyncio.create_task(_deferred_cod_fallback(order.id))
+
             results = await asyncio.gather(
                 *hook_tasks,
                 return_exceptions=True,
@@ -601,6 +604,32 @@ async def decline_upsell(
         "currency": order.currency,
         "cod_pending": True,
     }
+
+
+async def _deferred_cod_fallback(order_id: uuid.UUID) -> None:
+    """Send one COD lead if the upsell popup never reports a decision."""
+    from app.database import AsyncSessionLocal
+    from app.services.cod_network.service import _UPSELL_DECISION_WAIT_SECONDS
+
+    try:
+        await asyncio.sleep(_UPSELL_DECISION_WAIT_SECONDS)
+        async with AsyncSessionLocal() as db:
+            result = await db.execute(select(Order).where(Order.id == order_id))
+            order = result.scalar_one_or_none()
+            if not order:
+                return
+            if not should_process_order(order):
+                return
+            if order.cod_network_sent_at is not None:
+                return
+            ok = await cod_network.send_cod_after_upsell_timeout(db, order)
+            if not ok:
+                logger.error(
+                    "COD Network fallback failed for order %s",
+                    order.order_number,
+                )
+    except Exception as exc:
+        logger.error("COD Network fallback error for %s: %s", order_id, exc)
 
 
 async def _fire_post_upsell_decline_hooks(order_id: uuid.UUID) -> None:
