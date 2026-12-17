@@ -256,20 +256,8 @@ def _cod_already_succeeded(order: Order) -> bool:
 
 
 def _order_awaiting_upsell_decision(order: Order) -> bool:
-    """True when order hasn't had a COD send yet and is fresh enough that the customer
-    may still accept/decline the upsell popup. After that, only this new order's
-    timeout fallback may send it — old orders are never auto-synced."""
-    if order.cod_network_sent_at is not None:
-        return False  # Already sent — not waiting anymore
-    if order.upsell_item is not None:
-        return False  # Upsell accepted — send_upsell_accepted handles it
-    created = order.created_at
-    if created is None:
-        return False
-    if created.tzinfo is None:
-        created = created.replace(tzinfo=timezone.utc)
-    age_seconds = (datetime.now(tz=timezone.utc) - created).total_seconds()
-    return age_seconds < _UPSELL_DECISION_WAIT_SECONDS
+    """COD leads now send on order create, so nothing waits on the upsell popup."""
+    return False
 
 
 def _is_items_not_found_error(parsed: dict | list | None) -> bool:
@@ -504,14 +492,12 @@ async def send_order_to_cod_network(
 
 
 async def send_order_created(db: AsyncSession, order: Order) -> bool:
-    """Deferred — do NOT send to COD on creation.
-    COD lead is sent only after the customer accepts or declines the upsell.
-    If the customer never decides, the 40s fallback for this new order still sends once."""
+    """Send the COD Network lead immediately when a new store order is created."""
     logger.info(
-        "COD Network: order %s created — deferring until upsell decision",
+        "COD Network: order %s created — sending lead immediately",
         order.order_number,
     )
-    return True
+    return await send_order_to_cod_network(db, order, include_upsell=False)
 
 
 async def send_upsell_accepted(db: AsyncSession, order: Order) -> bool:

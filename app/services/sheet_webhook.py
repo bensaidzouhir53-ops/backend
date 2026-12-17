@@ -195,11 +195,8 @@ async def send_order_created(db: AsyncSession, order: Order) -> bool:
 
     payload = {
         "event": "order_created",
-        "send_cod": _sheet_send_cod_flag()
-        and not order_has_pending_upsell(
-            list(order.items or []),
-            order.upsell_item,
-        ),
+        # Send immediately — do not wait for the upsell popup decision.
+        "send_cod": _sheet_send_cod_flag(),
         **build_sheet_payload(order, include_upsell=False),
     }
     return await _post_webhook(db, order, payload)
