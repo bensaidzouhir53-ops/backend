@@ -20,6 +20,7 @@ from app.database import get_db
 from app.models.order import Order
 from app.models.tracking_event import TrackingEvent
 from app.services import cod_network
+from app.services.live_visitors import count_live_visitors
 from app.services.order_processing import should_process_order
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -140,6 +141,12 @@ ALLOWED_STATUSES = {
     "cancelled",
     "returned",
 }
+
+
+@router.get("/live-visitors", dependencies=[Depends(require_admin)])
+async def get_live_visitors(db: AsyncSession = Depends(get_db)) -> dict[str, int]:
+    """Visitors currently on the storefront. Leavers drop on tab close or 25s timeout."""
+    return await count_live_visitors(db)
 
 
 @router.get("/metrics", dependencies=[Depends(require_admin)])

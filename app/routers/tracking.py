@@ -9,10 +9,13 @@ from app.config import get_settings
 from app.database import get_db
 from app.models.tracking_event import TrackingEvent
 from app.schemas.tracking import (
+    LivePresenceRequest,
+    LivePresenceResponse,
     PublicTrackingConfigResponse,
     TrackingEventRequest,
     TrackingEventResponse,
 )
+from app.services.live_visitors import record_presence
 from app.services.capi import meta as meta_capi
 from app.services.capi import snapchat as snap_capi
 from app.services.capi.status import is_real_secret, provider_status
@@ -381,3 +384,33 @@ async def capture_tracking_event(
         )
 
     return TrackingEventResponse(stored=True)
+
+
+def _is_storefront_page(page_url: str | None) -> bool:
+    if not page_url:
+        return True
+    lowered = page_url.lower()
+    return "/admin" not in lowered and "/redirectmonster" not in lowered
+
+
+@router.post(
+    "/tracking/presence",
+    response_model=LivePresenceResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def capture_live_presence(
+    body: LivePresenceRequest,
+    db: AsyncSession = Depends(get_db),
+) -> LivePresenceResponse:
+    """Heartbeat from an open storefront tab. Leave drops the visitor immediately."""
+    if not _is_storefront_page(body.page_url):
+        return LivePresenceResponse(ok=True)
+
+    await record_presence(
+        db,
+        visitor_id=body.visitor_id.strip(),
+        session_id=body.session_id.strip(),
+        page_url=body.page_url,
+        action=body.action,
+    )
+    return LivePresenceResponse(ok=True)

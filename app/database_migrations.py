@@ -21,6 +21,17 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancel_reason VARCHAR(500);
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS confirmed_at TIMESTAMPTZ;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipped_at TIMESTAMPTZ;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS live_visitor_sessions (
+    session_id VARCHAR(100) PRIMARY KEY,
+    visitor_id VARCHAR(100) NOT NULL,
+    page_url VARCHAR(1000),
+    last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    left_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS ix_live_visitor_sessions_visitor_id
+    ON live_visitor_sessions (visitor_id);
+CREATE INDEX IF NOT EXISTS ix_live_visitor_sessions_last_seen_at
+    ON live_visitor_sessions (last_seen_at);
 """
 
 

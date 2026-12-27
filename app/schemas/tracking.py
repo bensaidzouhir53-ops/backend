@@ -27,6 +27,17 @@ class TrackingEventResponse(BaseModel):
     stored: bool
 
 
+class LivePresenceRequest(BaseModel):
+    visitor_id: str = Field(..., min_length=1, max_length=100)
+    session_id: str = Field(..., min_length=1, max_length=100)
+    page_url: Optional[str] = Field(None, max_length=1000)
+    action: str = Field("heartbeat", pattern="^(heartbeat|leave)$")
+
+
+class LivePresenceResponse(BaseModel):
+    ok: bool
+
+
 class PublicTrackingConfigResponse(BaseModel):
     """Public pixel IDs for browser scripts — never includes access tokens."""
 
